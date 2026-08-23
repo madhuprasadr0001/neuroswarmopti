@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: neuroswarm
+      POSTGRES_USER: neuroswarm
+      POSTGRES_PASSWORD: change-me
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neuroswarm -d neuroswarm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js"]
+    ports: ["4222:4222", "8222:8222"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/varz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  postgres-init:
+    build: .
+    command: ["python", "-m", "app.db_init"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: neuroswarm
+      POSTGRES_USER: neuroswarm
+      POSTGRES_PASSWORD: change-me
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    build: .
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      APP_ENV: demo
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: neuroswarm
+      POSTGRES_USER: neuroswarm
+      POSTGRES_PASSWORD: change-me
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      NATS_URL: nats://nats:4222
+      ACTUATOR_MODE: simulated
+      SIMULATOR_ENABLED: "true"
+      SWARM_AGENT_COUNT: 24
+      TARGET_SLA_MS: 250
+    ports: ["8000:8000"]
+    depends_on:
+      postgres-init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      nats: {condition: service_healthy}
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment: {API_URL: http://api:8000}
+    ports: ["8501:8501"]
+    depends_on: [api]
+  prometheus:
+    image: prom/prometheus:v3.13.2
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    depends_on: [api]
+volumes:
+  pgdata:
+  redisdata:

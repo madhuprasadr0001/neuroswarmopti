@@ -1,0 +1,8 @@
+mode: safe-demo
+target_sla_ms: 250
+max_replica_change: 2
+min_replicas: 2
+max_replicas: 16
+require_health_check: true
+require_rollback_on_failure: true
+real_cloud_mutations: false
